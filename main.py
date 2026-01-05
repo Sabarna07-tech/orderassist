@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Query
 import requests, os, gspread
 import google.generativeai as genai
 from oauth2client.service_account import ServiceAccountCredentials
@@ -21,10 +21,14 @@ except Exception:
     print("Warning: creds.json not found or invalid. GSheet integration will fail.")
 
 @app.get("/webhook")
-async def verify(mode:str=None, challenge:str=None, verify_token:str=None):
-    if verify_token == VERIFY_TOKEN:
-        return int(challenge)
-    return "Invalid"
+async def verify(
+    hub_mode: str = Query(None, alias="hub.mode"),
+    hub_challenge: str = Query(None, alias="hub.challenge"),
+    hub_verify_token: str = Query(None, alias="hub.verify_token")
+):
+    if hub_verify_token == VERIFY_TOKEN:
+        return int(hub_challenge)
+    return "Verification failed"
 
 def send(msg,to):
     url = f"https://graph.facebook.com/v22.0/{PHONE_ID}/messages"
