@@ -36,18 +36,21 @@ def send(msg,to):
     requests.post(url,headers=h,json={"messaging_product":"whatsapp","to":to,"type":"text","text":{"body":msg}})
 
 @app.post("/webhook")
-async def receive(req:Request):
-    data=await req.json()
-    # Basic check to ensure it's a message
+async def receive(req: Request):
+    data = await req.json()
+
     try:
-        if "messages" in data["entry"][0]["changes"][0]["value"]:
-            msg=data["entry"][0]["changes"][0]["value"]["messages"][0]
-            phone=msg["from"]; text=msg["text"]["body"]
-            
-            ai = model.generate_content(f"You are ecommerce support AI.\nCustomer: {text}")
-            reply = ai.text
-            send(reply, phone)
-    except Exception as e:
-        print(f"Error processing webhook: {e}")
-        
-    return {"ok":True}
+        msg = data["entry"][0]["changes"][0]["value"]["messages"][0]
+        phone = msg["from"]
+        text = msg["text"]["body"]
+    except:
+        return {"ok": True}
+
+    reply = model.generate_content(
+        f"You are an ecommerce support assistant. "
+        f"Customer said: {text}. "
+        f"Ask for order id if not given, otherwise answer politely."
+    ).text
+
+    send(reply, phone)
+    return {"ok": True}
