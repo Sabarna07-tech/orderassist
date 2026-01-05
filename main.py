@@ -1,25 +1,20 @@
 from fastapi import FastAPI, Request, Query
-import requests, os, gspread
+import requests, os
 import google.generativeai as genai
-from oauth2client.service_account import ServiceAccountCredentials
 
 app = FastAPI()
 
+# 1. SETUP KEYS
 VERIFY_TOKEN = "orderassist"
 TOKEN = os.getenv("WA_TOKEN")
 PHONE_ID = os.getenv("PHONE_ID")
-genai.configure(api_key=os.getenv("GEMINI_KEY"))
+GEMINI_KEY = os.getenv("GEMINI_KEY")
+
+# 2. SETUP GEMINI
+genai.configure(api_key=GEMINI_KEY)
 model = genai.GenerativeModel("gemini-1.5-flash")
 
-scope = ["https://spreadsheets.google.com/feeds","https://www.googleapis.com/auth/drive"]
-# Assuming creds.json exists as per instructions, though it is not yet created.
-# The user will need to provide this file.
-try:
-    creds = ServiceAccountCredentials.from_json_keyfile_name("creds.json", scope)
-    sheet = gspread.authorize(creds).open("OrderAssist_DB").sheet1
-except Exception:
-    print("Warning: creds.json not found or invalid. GSheet integration will fail.")
-
+# 3. VERIFICATION (GET)
 @app.get("/webhook")
 async def verify(
     hub_mode: str = Query(None, alias="hub.mode"),
@@ -30,35 +25,50 @@ async def verify(
         return int(hub_challenge)
     return "Verification failed"
 
-def send(msg,to):
+# 4. SEND FUNCTION (With Debug Logs)
+def send(msg, to):
     url = f"https://graph.facebook.com/v22.0/{PHONE_ID}/messages"
-    h={"Authorization":f"Bearer {TOKEN}","Content-Type":"application/json"}
-    requests.post(url,headers=h,json={"messaging_product":"whatsapp","to":to,"type":"text","text":{"body":msg}})
+    headers = {
+        "Authorization": f"Bearer {TOKEN}",
+        "Content-Type": "application/json"
+    }
+    data = {
+        "messaging_product": "whatsapp",
+        "to": to,
+        "type": "text",
+        "text": {"body": msg}
+    }
+    
+    print(f"--- ATTEMPTING TO SEND TO {to} ---")
+    resp = requests.post(url, json=data, headers=headers)
+    print(f"--- META RESPONSE: {resp.status_code} ---")
+    print(resp.text) # This will tell us if Token is wrong
 
+# 5. RECEIVE FUNCTION (Robust)
 @app.post("/webhook")
 async def receive(req: Request):
-    data = await req.json()
-
-    if "entry" not in data:
-        return {"ok": True}
-
-    for entry in data["entry"]:
-        for change in entry.get("changes", []):
-            value = change.get("value", {})
-            for msg in value.get("messages", []):
-                if msg.get("type") != "text":
-                    continue
-
-                phone = msg["from"]
-                text = msg["text"]["body"]
-
-                reply = model.generate_content(
-                    f"You are a polite ecommerce WhatsApp assistant.\n"
-                    f"If user greets, ask for order id.\n"
-                    f"If they ask status/refund/cancel, respond politely.\n"
-                    f"User: {text}"
-                ).text
-
-                send(reply, phone)
-
+    try:
+        data = await req.json()
+        print(f"--- INCOMING DATA: {data} ---") # See what WhatsApp sends
+        
+        # Check if it's a message
+        if "entry" in data:
+            for entry in data["entry"]:
+                for change in entry.get("changes", []):
+                    value = change.get("value", {})
+                    if "messages" in value:
+                        msg = value["messages"][0]
+                        phone = msg["from"]
+                        text = msg["text"]["body"]
+                        
+                        # Generate AI Reply
+                        ai_reply = model.generate_content(
+                            f"You are a helpful assistant. User said: {text}"
+                        ).text
+                        
+                        send(ai_reply, phone)
+                        
+    except Exception as e:
+        print(f"--- ERROR: {e} ---")
+        
     return {"ok": True}
