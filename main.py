@@ -39,18 +39,26 @@ def send(msg,to):
 async def receive(req: Request):
     data = await req.json()
 
-    try:
-        msg = data["entry"][0]["changes"][0]["value"]["messages"][0]
-        phone = msg["from"]
-        text = msg["text"]["body"]
-    except:
+    if "entry" not in data:
         return {"ok": True}
 
-    reply = model.generate_content(
-        f"You are an ecommerce support assistant. "
-        f"Customer said: {text}. "
-        f"Ask for order id if not given, otherwise answer politely."
-    ).text
+    for entry in data["entry"]:
+        for change in entry.get("changes", []):
+            value = change.get("value", {})
+            for msg in value.get("messages", []):
+                if msg.get("type") != "text":
+                    continue
 
-    send(reply, phone)
+                phone = msg["from"]
+                text = msg["text"]["body"]
+
+                reply = model.generate_content(
+                    f"You are a polite ecommerce WhatsApp assistant.\n"
+                    f"If user greets, ask for order id.\n"
+                    f"If they ask status/refund/cancel, respond politely.\n"
+                    f"User: {text}"
+                ).text
+
+                send(reply, phone)
+
     return {"ok": True}
